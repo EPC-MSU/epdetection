@@ -17,8 +17,8 @@ from detection import detect_elements, save_detect_img
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Detection and drawing bounding box.")
     parser.add_argument("--image", default=None, help="Path to image to detect elements")
-    parser.add_argument("--trh-prob", default=0.7, help="""Detector threshold""")
-    parser.add_argument("--trh-corr-mult", default=1.5, help="""Detector multiplication threshold""")
+    parser.add_argument("--trh-prob", default=0.7, help="Detector threshold")
+    parser.add_argument("--trh-corr-mult", default=1.5, help="Detector multiplication threshold")
     parser.add_argument("--find-one", action="store_false", help="If true - find one element in file")
     parser.add_argument("--save-json-result", action="store_true", help="Save found elements in json")
     parser.add_argument("--draw-elements", action="store_true", help="Save image with drawn elements")
