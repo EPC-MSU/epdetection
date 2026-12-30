@@ -34,7 +34,7 @@ clf_paths = {
     "BGA": {"dump": os.path.join(os.path.dirname(__file__), "dumps", "clf_bga.dump"),
             "csv": os.path.join(os.path.dirname(__file__), "dumps", "bga.csv")},
     "label": {"dump": os.path.join(os.path.dirname(__file__), "dumps", "clf_label.dump"),
-              "csv:": os.path.join(os.path.dirname(__file__), "dumps", "label.csv")}}
+              "csv": os.path.join(os.path.dirname(__file__), "dumps", "label.csv")}}
 
 
 def get_element_names_by_mode(mode: str) -> List[str]:
@@ -567,12 +567,13 @@ def _detect_multipin(image, det, i, j, pat_i, pinw, pin_y_offset, patch_n_pins, 
     rotated_corners = np.array([ut.idxrot(pt, image.shape, -r) for pt in corners])
     rotated_corners[:, [0, 1]] = rotated_corners[:, [1, 0]]
 
-    elem = Element(pins=rotated_pins, set_automatically=True,
-                   name=name, bounding_zone=rotated_corners, rotation=r)
     if r > 0 and w_pins > 0 and h_pins > 0:
         r = 0
         w_pins, h_pins = h_pins, w_pins
-    elem = ut.fitSizes(elem, h_pins, w_pins)
+
+    elem = Element(pins=rotated_pins, set_automatically=True,
+                   name=name, bounding_zone=rotated_corners, rotation=r)
+    elem = ut.fit_sizes(elem, h_pins, w_pins)
     return elem
 
 
@@ -664,7 +665,7 @@ def _detect_common_return_elements(debug_dir, det, elements, gc, image, only_pat
         bz_xy[:, [0, 1]] = bz_xy[:, [1, 0]]
         elem = Element(pins=pins, set_automatically=True,
                        name=det.names[res_i], bounding_zone=bz_xy, rotation=det.pat_rotations[res_i])
-        elem = ut.fitSizes(elem)
+        elem = ut.fit_sizes(elem)
         elem.width *= szk_max
         elem.height *= szk_max
         elements.append(elem)
@@ -697,7 +698,7 @@ def _detect_common_handle_detect(debug_dir, det, edge_pins_n, elements, gc, imag
         bz_xy[:, [0, 1]] = bz_xy[:, [1, 0]]
         elem = Element(pins=pins, set_automatically=True,
                        name=det.names[res_i], bounding_zone=bz_xy, rotation=det.pat_rotations[res_i])
-        elem = ut.fitSizes(elem)
+        elem = ut.fit_sizes(elem)
         elements.append(elem)
 
 
