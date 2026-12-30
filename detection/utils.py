@@ -1,3 +1,4 @@
+import csv
 import json
 import logging
 import os
@@ -12,10 +13,12 @@ from scipy.signal import correlate2d
 from epcore.elements import Element
 
 
-SKEW_TRH = 1.5
+DEFAULT_BORDER_MARGIN_MM = 2.0
 PEAK_FOURIER_TRH = 0.85
+PIN_COVER_MARGIN_MM = 0.1
 PINS_X_OFFSET_MULT = 0.56
 PIX_PER_MM = 23
+SKEW_TRH = 1.5
 
 
 def remove_temp_dir(debug_dir: Optional[str], find_one: bool) -> None:
@@ -77,52 +80,96 @@ def save_detect_img(img: np.ndarray, elements: List[Element], path: str) -> np.n
     return board
 
 
-def reprName(elem, h_pins, w_pins):
-    name = elem.name.split("/")[0].split("\\")[0]
-    repr_name = name
-    if (w_pins >= 0) and elem.set_automatically:
-        try:
-            repr_name = name % (w_pins + h_pins)
-        except TypeError:
-            repr_name = (name + "-%d") % (w_pins + h_pins)
-    return repr_name
+def format_element_name(elem: Element, h_pins: int, w_pins: int) -> str:
+    """
+    Format raw element name by stripping subfolder suffixes and substituting total pin count.
+
+    Parameters
+    ----------
+    elem : Element
+        Detected electronic component containing the raw template name.
+    h_pins : int, optional
+        Number of pins along the vertical sides (used for multipin components). Default is -1.
+    w_pins : int, optional
+        Number of pins along the horizontal sides (used for multipin components). Default is -1.
+
+    Returns
+    -------
+    formatted_name : str
+        Clean component name (e.g., 'SOIC-16' instead of 'SOIC-%d', or 'SMD0805_CL' instead of 'SMD0805_CL/0').
+    """
+
+    base_name = elem.name.replace("\\", "/").split("/")[0]
+    if w_pins >= 0 and elem.set_automatically:
+        total_pins = w_pins + h_pins
+        if "%d" in base_name:
+            return base_name % total_pins
+
+        return f"{base_name}-{total_pins}"
+
+    return base_name
 
 
-def fitSizes(elem, h_pins=-1, w_pins=-1):
-    """Load real sizes and fit element width and height"""
+def fit_sizes(elem: Element, h_pins: int = -1, w_pins: int = -1) -> Element:
+    """
+    Set real component dimensions from sizes.csv and adjust them to enclose all pins.
+
+    Parameters
+    ----------
+    elem : Element
+        Detected electronic component whose width and height will be updated.
+    h_pins : int, optional
+        Number of pins along the vertical sides (used for multipin component naming). Default is -1.
+    w_pins : int, optional
+        Number of pins along the horizontal sides (used for multipin component naming). Default is -1.
+
+    Returns
+    -------
+    elem : Element
+        Component object with updated width and height attributes.
+    """
+
     if not elem.set_automatically:
-        return
+        return elem
 
-    # default border - rectangle around pins
-    min_x = min([pin.x for pin in elem.pins]) if len(elem.pins) else 0
-    max_x = max([pin.x for pin in elem.pins]) if len(elem.pins) else 0
-    min_y = min([pin.y for pin in elem.pins]) if len(elem.pins) else 0
-    max_y = max([pin.y for pin in elem.pins]) if len(elem.pins) else 0
+    has_pins = len(elem.pins) > 0
+    if has_pins:
+        pin_coords = np.array([(pin.x, pin.y) for pin in elem.pins], dtype=np.float32)
+        span_x, span_y = np.ptp(pin_coords, axis=0)  # max - min по каждой оси
+    else:
+        span_x, span_y = 0.0, 0.0
 
-    elem.width = max_x - min_x + PIX_PER_MM * 2
-    elem.height = max_y - min_y + PIX_PER_MM * 2
+    # Default border - rectangle around pins
+    default_margin = DEFAULT_BORDER_MARGIN_MM * PIX_PER_MM
+    elem.width = float(span_x + default_margin)
+    elem.height = float(span_y + default_margin)
     if elem.rotation % 2 == 0:
         elem.width, elem.height = elem.height, elem.width
 
-    with open(os.path.join(os.path.join(os.path.dirname(__file__), "dumps", "sizes.csv"))) as file:
-        for line in file.readlines():
-            if line.split(",")[0].strip() == reprName(elem, h_pins, w_pins):
-                elem.width = float(line.split(",")[1].strip()) * PIX_PER_MM
-                elem.height = float(line.split(",")[2].strip()) * PIX_PER_MM
+    target_name = format_element_name(elem, h_pins, w_pins)
+    elem.name = target_name
+    sizes_path = os.path.join(os.path.dirname(__file__), "dumps", "sizes.csv")
+    with open(sizes_path, "r", encoding="utf-8", newline="") as file:
+        for row in csv.reader(file):
+            if len(row) >= 3 and row[0].strip() == target_name:
+                elem.width = float(row[1].strip()) * PIX_PER_MM
+                elem.height = float(row[2].strip()) * PIX_PER_MM
                 break
 
-    if len(elem.pins) > 0:  # Adjusts element rect to cover all pins.
-        pin_coordinates = tuple(tuple([pin.x, pin.y]) for pin in elem.pins)
-        pin_coordinates = np.array(pin_coordinates)
-        pin_distances = np.abs(pin_coordinates - np.asarray(elem.center))
+    # Adjusts element rect to cover all pins
+    if has_pins:
+        pin_distances = np.abs(pin_coords - np.asarray(elem.center))
         max_distance = np.max(pin_distances, axis=0)
+        # Небольшой запас, чтобы пин целиком помещался внутри контура, а не лежал центром на линии
+        required_size = 2 * (max_distance + PIN_COVER_MARGIN_MM * PIX_PER_MM)
 
-        size = (elem.width, elem.height) if elem.rotation % 2 == 1 else (elem.height, elem.width)
-        scale_factor = np.max(2 * max_distance / np.asarray(size))
+        if elem.rotation % 2 == 1:
+            elem.width = max(elem.width, required_size[0])
+            elem.height = max(elem.height, required_size[1])
+        else:
+            elem.height = max(elem.height, required_size[0])
+            elem.width = max(elem.width, required_size[1])
 
-        if scale_factor > 1.0:  # Don't decrease element size
-            elem.width *= scale_factor
-            elem.height *= scale_factor
     return elem
 
 

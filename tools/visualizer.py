@@ -20,7 +20,7 @@ except ImportError:
 
 def draw_bounds(i: int, detector: Detector, pins: list) -> None:
     """
-    Calculate component dimensions using ut.fitSizes and draw its bounding box over the pattern.
+    Calculate component dimensions using ut.fit_sizes and draw its bounding box over the pattern.
 
     Parameters
     ----------
@@ -39,7 +39,7 @@ def draw_bounds(i: int, detector: Detector, pins: list) -> None:
     bz = np.array([(0, 0), (shp[1], 0), (shp[1], shp[0]), (0, shp[0])], dtype=np.float32)
     elem = Element(pins=pins, set_automatically=True, name=detector.names[i], bounding_zone=bz, rotation=rot)
     # Подгоняем размеры по sizes.csv или крайним пинам
-    elem = ut.fitSizes(elem)
+    elem = ut.fit_sizes(elem)
     # Определяем ширину и высоту с учетом поворота (логика из save_detect_img)
     if elem.rotation % 2 == 0:
         plot_w, plot_h = elem.width, elem.height
